@@ -35,6 +35,9 @@ async def generate(question: str, sources: list[dict]) -> tuple[str, str | None]
     if not key:
         return "", "missing_key"
     model = settings.nvidia_model.strip()
+    # Existing Render environments may still pin the retired hosted Llama NIM.
+    if model == "meta/llama-3.3-70b-instruct":
+        model = "nvidia/nemotron-3.5-lightning-30b-a3b"
     if not model or not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", model):
         return "", "invalid_model_format"
     if not re.fullmatch(r"[A-Za-z0-9_.-]+", key):
@@ -57,6 +60,8 @@ async def generate(question: str, sources: list[dict]) -> tuple[str, str | None]
                 "https://integrate.api.nvidia.com/v1/chat/completions",
                 headers={"Authorization": f"Bearer {key}"},
                 json={"model": model, "temperature": 0.2,
+                      **({"chat_template_kwargs": {"enable_thinking": False}}
+                         if model == "nvidia/nemotron-3.5-lightning-30b-a3b" else {}),
                       "max_tokens": 500 if sources else 2048, "stream": False,
                       "messages": [{"role": "system", "content": instructions},
                                    {"role": "user", "content": json.dumps(payload)}]},

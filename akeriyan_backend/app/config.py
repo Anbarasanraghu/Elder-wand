@@ -4,7 +4,7 @@ from pydantic import SecretStr
 
 class Settings(BaseSettings):
     nvidia_api_key: SecretStr = SecretStr("")
-    nvidia_model: str = "meta/llama-3.3-70b-instruct"
+    nvidia_model: str = "nvidia/nemotron-3.5-lightning-30b-a3b"
     app_name: str = "Elder Wand Backend"
     version: str = "0.2.0"
 

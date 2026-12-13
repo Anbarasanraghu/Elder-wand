@@ -67,7 +67,14 @@ class HybridTest(unittest.TestCase):
             json={"choices": [{"message": {"content": "Sample answer"}}]})
         with patch.object(settings, "nvidia_api_key", SecretStr("dummy")), \
                 patch.object(httpx.AsyncClient, "post", return_value=response) as post:
-            self.assertEqual(self.ask("debug Python code")["route"], "cloud")
+            with patch.object(settings, "nvidia_model", "meta/llama-3.3-70b-instruct"):
+                self.assertEqual(self.ask("debug Python code")["route"], "cloud")
+                self.assertEqual(post.call_args.kwargs["json"]["model"],
+                                 "nvidia/nemotron-3.5-lightning-30b-a3b")
+            with patch.object(settings, "nvidia_model", "vendor/custom"):
+                self.ask("debug Python code")
+                self.assertEqual(post.call_args.kwargs["json"]["model"], "vendor/custom")
+                self.assertNotIn("chat_template_kwargs", post.call_args.kwargs["json"])
             self.assertEqual(post.call_args.kwargs["headers"]["Authorization"], "Bearer dummy")
             article = {"title": "Source", "url": "https://example.org", "excerpt": "Evidence"}
             with patch.object(hybrid.websearch, "retrieve", return_value=[article]):
