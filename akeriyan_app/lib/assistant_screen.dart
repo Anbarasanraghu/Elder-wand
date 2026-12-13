@@ -49,6 +49,7 @@ import 'scan_screen.dart';
 import 'message_agent_screen.dart';
 import 'crm/crm_cloud_screen.dart';
 import 'scalp/scalp_terminal_screen.dart';
+import 'package:home_widget/home_widget.dart';
 import 'overlay_assistant.dart';
 import 'overlay_screen.dart';
 import 'personal_store.dart';
@@ -62,6 +63,7 @@ import 'scalp_screen.dart';
 import 'pro_screen.dart';
 import 'live_agent_screen.dart';
 import 'theme.dart';
+import 'main.dart' show ConnectionScreen;
 import 'widgets/assistant_orb.dart';
 
 class AssistantScreen extends StatefulWidget {
@@ -87,6 +89,7 @@ class _AssistantScreenState extends State<AssistantScreen>
   bool _sttReady = false;
 
   bool _wakeActive = false;
+  bool _wakeEnabled = true; // master toggle for "Hey Elder Wand" listening
   bool _foreground = true; // is the app currently on-screen?
   bool _overlayActive = false; // is the floating panel showing this turn?
   Timer? _autoStop;
@@ -105,11 +108,38 @@ class _AssistantScreenState extends State<AssistantScreen>
     _initTts();
     _autoLoadGemma(); // load the on-device brain so chat runs on the phone
     // Start the foreground (microphone) service FIRST so the OS permits mic
-    // capture while the app is in the background, then start listening.
-    AkeriyanForegroundService.start().whenComplete(_startWakeWord);
+    // capture while the app is in the background, then start listening — but
+    // only if the wake word is enabled (persisted toggle, default on).
+    SharedPreferences.getInstance().then((p) {
+      _wakeEnabled = p.getBool('wakeword_on') ?? true;
+      if (mounted) setState(() {});
+      AkeriyanForegroundService.start().whenComplete(_startWakeWord);
+    });
     NotificationReader.start();
     AlertsPoller.start(widget.backendUrl, widget.token);
     ProactiveService.start(); // daily briefing + low-battery nudges
+    _initWidgetLaunch(); // tapping the home-screen widget opens the terminal
+  }
+
+  bool _termOpening = false;
+  void _initWidgetLaunch() {
+    HomeWidget.initiallyLaunchedFromHomeWidget().then(_openIfTerminal);
+    HomeWidget.widgetClicked.listen(_openIfTerminal);
+  }
+
+  void _openIfTerminal(Uri? uri) {
+    if (uri == null || _termOpening) return;
+    if (uri.host != 'terminal' && !uri.toString().contains('terminal')) return;
+    _termOpening = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      if (!mounted) {
+        _termOpening = false;
+        return;
+      }
+      await Navigator.of(context).push(
+          MaterialPageRoute(builder: (_) => const ScalpTerminalScreen()));
+      _termOpening = false;
+    });
   }
 
   @override
@@ -178,8 +208,34 @@ class _AssistantScreenState extends State<AssistantScreen>
   }
 
   Future<void> _startWakeWord() async {
+    if (!_wakeEnabled) return; // user turned wake word off
     await _wake.start(_onWakeWordDetected);
     if (mounted) setState(() => _wakeActive = _wake.listening);
+  }
+
+  /// Toggle "Hey Elder Wand" listening on/off and remember the choice.
+  Future<void> _toggleWakeEnabled() async {
+    final on = !_wakeEnabled;
+    setState(() {
+      _wakeEnabled = on;
+      if (!on) _wakeActive = false;
+    });
+    final p = await SharedPreferences.getInstance();
+    await p.setBool('wakeword_on', on);
+    if (on) {
+      await _startWakeWord();
+    } else {
+      await _wake.stop();
+      if (mounted) setState(() => _wakeActive = false);
+    }
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(on
+            ? 'Wake word ON — say "Hey Elder Wand"'
+            : 'Wake word OFF — tap the orb to talk'),
+        duration: const Duration(seconds: 2),
+      ));
+    }
   }
 
   void _onWakeWordDetected() async {
@@ -1146,6 +1202,12 @@ class _AssistantScreenState extends State<AssistantScreen>
       _overlayActive = false;
       Future.delayed(const Duration(seconds: 5), OverlayAssistant.close);
     }
+    if (!_wakeEnabled) {
+      // wake word disabled — stay off after a turn instead of re-listening
+      await _wake.stop();
+      if (mounted) setState(() => _wakeActive = false);
+      return;
+    }
     await _wake.resume();
     if (mounted) setState(() => _wakeActive = true);
   }
@@ -1176,6 +1238,19 @@ class _AssistantScreenState extends State<AssistantScreen>
       appBar: AppBar(
         title: const Text('ELDER WAND'),
         actions: [
+          IconButton(
+            tooltip: _wakeEnabled
+                ? 'Wake word ON — tap to disable'
+                : 'Wake word OFF — tap to enable',
+            icon: Icon(_wakeEnabled ? Icons.mic : Icons.mic_off,
+                color: _wakeEnabled ? Ak.purple : Ak.textMid),
+            onPressed: _toggleWakeEnabled,
+          ),
+          IconButton(
+            tooltip: 'Theme: ${AkTheme.label()}',
+            icon: Icon(AkTheme.icon(), color: Ak.textMid),
+            onPressed: AkTheme.cycle,
+          ),
           _navIcon(Icons.candlestick_chart, 'Markets',
               () => _go(TradingScreen(
                   backendUrl: widget.backendUrl, token: widget.token))),
@@ -1220,6 +1295,8 @@ class _AssistantScreenState extends State<AssistantScreen>
                   _go(const VoiceScreen());
                 case 12:
                   _go(const PersonalScreen());
+                case 13:
+                  _go(const ConnectionScreen());
               }
             },
             itemBuilder: (_) => const [
@@ -1256,6 +1333,8 @@ class _AssistantScreenState extends State<AssistantScreen>
               PopupMenuItem(
                   value: 12,
                   child: _MenuRow(Icons.dashboard_customize, 'My data')),
+              PopupMenuItem(
+                  value: 13, child: _MenuRow(Icons.dns, 'Backend setup')),
             ],
           ),
           const SizedBox(width: 6),

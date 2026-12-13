@@ -1,57 +1,50 @@
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
-/// AKERIYAN design system — minimalist "Nothing OS" aesthetic in
-/// DARK + SILVER + NEON LIGHT-PURPLE:
-///   • pure black canvas
-///   • cool silver-white text and secondary accents
-///   • one neon light-purple accent for anything active / primary / live
-///   • flat surfaces with hairline borders + the NDot dot-matrix display font
+/// ELDER WAND design system — "Glyph" Nothing-OS aesthetic.
+///   • true-black (dark) / warm-white (light) canvas
+///   • monochrome greys + ONE electric violet accent for anything alive
+///   • hairline borders, tight geometry, the NDot dot-matrix display font
 ///
-/// The token NAMES are kept stable (gold/cyan/green/gradients/glass...) so every
-/// existing screen restyles automatically — only the values changed. In this
-/// scheme the old accent names map to PURPLE and the old secondary names to
-/// SILVER.
+/// Two ways to read colours:
+///   1. Legacy static tokens (`Ak.bg0`, `Ak.textHi`…) — always the DARK values,
+///      used by screens not yet migrated. They keep the whole app coherent.
+///   2. Theme-aware tokens via `context.ak.*` — resolve to light OR dark from the
+///      active [ThemeMode]. New / redesigned screens use these.
 class Ak {
   // ---- Dot-matrix display font (registered in pubspec as "NDot") ----
   static const String dot = 'NDot';
 
-  // ---- Signature colours ("Glyph" — obsidian & moonlight, monochrome) ----
-  // The only "colour" is luminance: a cool wand-light white for anything alive.
-  static const purple = Color(0xFFDFE9FB);     // primary accent -> cool wand-light
-  static const purpleSoft = Color(0xFFF4F8FF); // brightest lumen
-  static const purpleDeep = Color(0xFF6F80A0); // cool steel (gradient end)
-  static const silver = Color(0xFF8B939D);     // cool silver (secondary/structure)
-  static const glowOrange = Color(0xFF96BEFF); // cool ambient glow
+  // ================= Legacy static tokens (DARK) =================
+  static const purple = Color(0xFFA88BFF); // the one accent — electric violet
+  static const purpleSoft = Color(0xFFC9B8FF);
+  static const purpleDeep = Color(0xFF6E5AA8);
+  static const silver = Color(0xFF8A8A92);
+  static const glowOrange = Color(0xFFA88BFF);
 
-  // ---- Core palette (obsidian canvas, faint blue bias) ----
-  static const bg0 = Color(0xFF070809); // obsidian
-  static const bg1 = Color(0xFF0B0D10); // near-black, faint cool tint
-  static const bg2 = Color(0xFF0F1216); // surface (tile base)
+  static const bg0 = Color(0xFF000000); // true black
+  static const bg1 = Color(0xFF0A0A0C);
+  static const bg2 = Color(0xFF141418); // surface
 
-  // Legacy accent names remapped to the Glyph scheme (keeps screens working):
-  static const gold = purple;            // primary accent  -> wand-light
-  static const amber = purpleSoft;       // brightest lumen
-  static const orange = purpleDeep;      // cool steel (gradient / depth)
-  static const cyan = silver;            // secondary accent -> cool silver
-  static const violet = Color(0xFFB9C9E8); // cool light variant
-  static const pink = Color(0xFFC3D2EC); // alerts -> soft cool (no red)
-  static const green = Color(0xFF9FDFC9); // live / connected -> soft cool mint
+  static const gold = purple; // primary accent
+  static const amber = purpleSoft;
+  static const orange = purpleDeep;
+  static const cyan = silver; // secondary
+  static const violet = Color(0xFFB9A7FF);
+  static const pink = Color(0xFFC9B8FF);
+  static const green = Color(0xFF7DE0B4); // live / connected
 
-  static const textHi = Color(0xFFEAEFF6); // moon-white
-  static const textMid = Color(0xFF8B939D); // cool silver
-  static const textLo = Color(0xFF565D67);  // dim cool grey
+  static const textHi = Color(0xFFFAFAFA);
+  static const textMid = Color(0xFF9A9AA2);
+  static const textLo = Color(0xFF55555C);
 
-  // ---- Market data semantics (trading / scalp / pro screens ONLY) ----
-  // Conventional green-up / red-down colours for candles, trend lines, bias,
-  // support/resistance, target/stop — kept separate from the purple UI accent
-  // so the rest of the app stays monochrome-purple.
-  static const up = Color(0xFF2ED47A);   // green  — bullish / up / support / target
-  static const down = Color(0xFFF0454B); // red    — bearish / down / resistance / stop
+  // Market semantics (trading screens) — conventional green-up / red-down.
+  static const up = Color(0xFF2ED47A);
+  static const down = Color(0xFFF0454B);
 
-  // Translucent helpers (frosted bento fills / hairline borders on warm black)
-  static const glassFill = Color(0x0FFFFFFF);       // ~6% white
-  static const glassLine = Color(0x1AFFFFFF);       // ~10% white
-  static const glassFillStrong = Color(0x1AFFFFFF); // ~10% white
+  static const glassFill = Color(0x0AFFFFFF); // ~4% white
+  static const glassLine = Color(0x14FFFFFF); // ~8% white
+  static const glassFillStrong = Color(0x1AFFFFFF);
 
   // ---- Gradients ----
   static const bgGradient = LinearGradient(
@@ -63,44 +56,40 @@ class Ak {
   static const goldGradient = LinearGradient(
     begin: Alignment.topLeft,
     end: Alignment.bottomRight,
-    colors: [purpleSoft, purpleDeep], // warm amber for the primary button / orb
+    colors: [purpleSoft, purpleDeep],
   );
 
   static const cyanGradient = LinearGradient(
     begin: Alignment.topLeft,
     end: Alignment.bottomRight,
-    colors: [Color(0xFF2A241D), Color(0xFF161310)], // warm charcoal (secondary)
+    colors: [Color(0xFF1C1C22), Color(0xFF121216)],
   );
 
-  // Subtle top-lit gradient used to make bento tiles look glassy/frosted.
   static const _bentoFill = LinearGradient(
     begin: Alignment.topLeft,
     end: Alignment.bottomRight,
-    colors: [Color(0x14FFFFFF), Color(0x08FFFFFF)],
+    colors: [Color(0x0FFFFFFF), Color(0x05FFFFFF)],
   );
 
-  // ---- Bento tile: rounded, frosted, hairline border. `glow` adds an amber
-  // aura for the "active/featured" tiles. Token name `glass` kept for
-  // backwards compatibility with existing screens. ----
-  static BoxDecoration glass({double radius = 22, Color? tint, bool glow = false}) =>
+  static BoxDecoration glass(
+          {double radius = 18, Color? tint, bool glow = false}) =>
       BoxDecoration(
         gradient: tint == null ? _bentoFill : null,
         color: tint,
         borderRadius: BorderRadius.circular(radius),
-        border: Border.all(color: glow ? const Color(0x4096BEFF) : glassLine),
+        border: Border.all(color: glow ? const Color(0x66A88BFF) : glassLine),
         boxShadow: glow
             ? [
                 const BoxShadow(
-                    color: Color(0x2E96BEFF), blurRadius: 34, spreadRadius: -6),
+                    color: Color(0x33A88BFF), blurRadius: 34, spreadRadius: -6),
               ]
             : const [
                 BoxShadow(
-                    color: Color(0x40000000), blurRadius: 18, offset: Offset(0, 8)),
+                    color: Color(0x40000000), blurRadius: 16, offset: Offset(0, 6)),
               ],
       );
 
-  /// Alias with a clearer name for the bento redesign.
-  static BoxDecoration bento({double radius = 22, bool glow = false}) =>
+  static BoxDecoration bento({double radius = 18, bool glow = false}) =>
       glass(radius: radius, glow: glow);
 
   static List<BoxShadow> glowShadow(Color c, {double blur = 40, double spread = 0}) =>
@@ -109,21 +98,17 @@ class Ak {
   static List<BoxShadow> glow(Color c, {double blur = 40, double spread = 0}) =>
       [BoxShadow(color: c, blurRadius: blur, spreadRadius: spread)];
 
-  /// Ambient warm corner-glow layer to sit behind a screen's content (put in a
-  /// Stack under everything). Mirrors the sample's amber "sunrise" glow.
   static Widget ambientGlow() => IgnorePointer(
         child: Stack(
           children: [
             Positioned(
-              top: -130,
-              right: -90,
-              child: _glowBlob(const Color(0x2696BEFF), 340),
-            ),
+                top: -130,
+                right: -90,
+                child: _glowBlob(const Color(0x22A88BFF), 340)),
             Positioned(
-              bottom: -150,
-              left: -110,
-              child: _glowBlob(const Color(0x16586C9A), 360),
-            ),
+                bottom: -150,
+                left: -110,
+                child: _glowBlob(const Color(0x148B6BFF), 360)),
           ],
         ),
       );
@@ -137,7 +122,6 @@ class Ak {
         ),
       );
 
-  // ---- Dot-matrix display text helper ----
   static TextStyle display({
     double size = 20,
     Color color = textHi,
@@ -153,43 +137,224 @@ class Ak {
         height: 1.1,
       );
 
-  // ---- Theme ----
-  static ThemeData theme() {
-    const scheme = ColorScheme.dark(
-      primary: purple,
-      secondary: silver,
-      surface: bg1,
-      error: pink,
+  // ================= Theme-aware ThemeData (light + dark) =================
+  static ThemeData _build(AkColors c, Brightness b) {
+    final scheme = (b == Brightness.dark
+            ? const ColorScheme.dark()
+            : const ColorScheme.light())
+        .copyWith(
+      primary: c.accent,
+      secondary: c.textMid,
+      surface: c.surface,
+      error: c.down,
+      brightness: b,
     );
     return ThemeData(
       useMaterial3: true,
-      brightness: Brightness.dark,
+      brightness: b,
       colorScheme: scheme,
-      scaffoldBackgroundColor: bg0,
-      fontFamily: 'Roboto', // clean, readable body text
-      appBarTheme: const AppBarTheme(
+      scaffoldBackgroundColor: c.bg,
+      fontFamily: 'Roboto',
+      extensions: [c],
+      appBarTheme: AppBarTheme(
         backgroundColor: Colors.transparent,
         elevation: 0,
         centerTitle: false,
+        foregroundColor: c.textHi,
         titleTextStyle: TextStyle(
-          fontFamily: dot, // dot-matrix for the app bar title
-          color: textHi,
-          fontSize: 22,
-          letterSpacing: 3,
-        ),
+            fontFamily: dot, color: c.textHi, fontSize: 22, letterSpacing: 3),
+        iconTheme: IconThemeData(color: c.textHi),
       ),
+      iconTheme: IconThemeData(color: c.textHi),
       chipTheme: ChipThemeData(
-        backgroundColor: glassFill,
-        side: const BorderSide(color: glassLine),
-        labelStyle: const TextStyle(color: textHi, fontSize: 12),
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(10),
-        ),
+        backgroundColor: c.glassFill,
+        side: BorderSide(color: c.line),
+        labelStyle: TextStyle(color: c.textHi, fontSize: 12),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
       ),
-      textTheme: const TextTheme(
-        bodyMedium: TextStyle(color: textHi),
-        bodySmall: TextStyle(color: textLo),
+      textTheme: TextTheme(
+        bodyMedium: TextStyle(color: c.textHi),
+        bodySmall: TextStyle(color: c.textLo),
       ),
     );
   }
+
+  static ThemeData dark() => _build(AkColors.dark, Brightness.dark);
+  static ThemeData light() => _build(AkColors.light, Brightness.light);
+
+  /// Legacy entry (dark) for callers not yet passing themeMode.
+  static ThemeData theme() => dark();
+}
+
+/// Theme-aware colour set. Read via `context.ak` in redesigned screens.
+@immutable
+class AkColors extends ThemeExtension<AkColors> {
+  final Color bg, bg1, surface, surfaceAlt, line, lineStrong;
+  final Color textHi, textMid, textLo;
+  final Color accent, accentSoft, glassFill;
+  final Color up, down;
+  final bool isDark;
+
+  const AkColors({
+    required this.bg,
+    required this.bg1,
+    required this.surface,
+    required this.surfaceAlt,
+    required this.line,
+    required this.lineStrong,
+    required this.textHi,
+    required this.textMid,
+    required this.textLo,
+    required this.accent,
+    required this.accentSoft,
+    required this.glassFill,
+    required this.up,
+    required this.down,
+    required this.isDark,
+  });
+
+  static const dark = AkColors(
+    bg: Color(0xFF000000),
+    bg1: Color(0xFF0A0A0C),
+    surface: Color(0xFF141418),
+    surfaceAlt: Color(0xFF1C1C22),
+    line: Color(0x14FFFFFF),
+    lineStrong: Color(0x24FFFFFF),
+    textHi: Color(0xFFFAFAFA),
+    textMid: Color(0xFF9A9AA2),
+    textLo: Color(0xFF55555C),
+    accent: Color(0xFFA88BFF),
+    accentSoft: Color(0xFFC9B8FF),
+    glassFill: Color(0x0AFFFFFF),
+    up: Color(0xFF2ED47A),
+    down: Color(0xFFF0454B),
+    isDark: true,
+  );
+
+  static const light = AkColors(
+    bg: Color(0xFFF6F6F4),
+    bg1: Color(0xFFFFFFFF),
+    surface: Color(0xFFFFFFFF),
+    surfaceAlt: Color(0xFFEDEDEA),
+    line: Color(0x14000000),
+    lineStrong: Color(0x22000000),
+    textHi: Color(0xFF111114),
+    textMid: Color(0xFF55555C),
+    textLo: Color(0xFF9A9AA2),
+    accent: Color(0xFF6D4AE0),
+    accentSoft: Color(0xFF8B6BFF),
+    glassFill: Color(0x05000000),
+    up: Color(0xFF12A150),
+    down: Color(0xFFD63B41),
+    isDark: false,
+  );
+
+  /// A framed surface card (hairline border) in the current theme.
+  BoxDecoration card({double radius = 18, bool glow = false}) => BoxDecoration(
+        color: surface,
+        borderRadius: BorderRadius.circular(radius),
+        border: Border.all(color: glow ? accent.withValues(alpha: 0.4) : line),
+        boxShadow: glow
+            ? [BoxShadow(color: accent.withValues(alpha: 0.18), blurRadius: 30, spreadRadius: -6)]
+            : null,
+      );
+
+  TextStyle display({double size = 20, Color? color, double spacing = 2, FontWeight weight = FontWeight.w400}) =>
+      TextStyle(
+        fontFamily: Ak.dot,
+        fontSize: size,
+        color: color ?? textHi,
+        letterSpacing: spacing,
+        fontWeight: weight,
+        height: 1.1,
+      );
+
+  @override
+  AkColors copyWith({
+    Color? bg, Color? bg1, Color? surface, Color? surfaceAlt, Color? line,
+    Color? lineStrong, Color? textHi, Color? textMid, Color? textLo,
+    Color? accent, Color? accentSoft, Color? glassFill, Color? up, Color? down,
+    bool? isDark,
+  }) =>
+      AkColors(
+        bg: bg ?? this.bg,
+        bg1: bg1 ?? this.bg1,
+        surface: surface ?? this.surface,
+        surfaceAlt: surfaceAlt ?? this.surfaceAlt,
+        line: line ?? this.line,
+        lineStrong: lineStrong ?? this.lineStrong,
+        textHi: textHi ?? this.textHi,
+        textMid: textMid ?? this.textMid,
+        textLo: textLo ?? this.textLo,
+        accent: accent ?? this.accent,
+        accentSoft: accentSoft ?? this.accentSoft,
+        glassFill: glassFill ?? this.glassFill,
+        up: up ?? this.up,
+        down: down ?? this.down,
+        isDark: isDark ?? this.isDark,
+      );
+
+  @override
+  AkColors lerp(ThemeExtension<AkColors>? other, double t) {
+    if (other is! AkColors) return this;
+    return t < 0.5 ? this : other;
+  }
+}
+
+extension AkContext on BuildContext {
+  AkColors get ak =>
+      Theme.of(this).extension<AkColors>() ?? AkColors.dark;
+}
+
+/// Persisted app-wide theme mode (system / light / dark) + a 3-way cycle.
+class AkTheme {
+  static final ValueNotifier<ThemeMode> mode =
+      ValueNotifier<ThemeMode>(ThemeMode.system);
+
+  static Future<void> load() async {
+    final p = await SharedPreferences.getInstance();
+    switch (p.getString('theme_mode')) {
+      case 'light':
+        mode.value = ThemeMode.light;
+        break;
+      case 'dark':
+        mode.value = ThemeMode.dark;
+        break;
+      default:
+        mode.value = ThemeMode.system;
+    }
+  }
+
+  static Future<void> set(ThemeMode m) async {
+    mode.value = m;
+    final p = await SharedPreferences.getInstance();
+    await p.setString(
+        'theme_mode',
+        m == ThemeMode.light
+            ? 'light'
+            : m == ThemeMode.dark
+                ? 'dark'
+                : 'system');
+  }
+
+  /// system → light → dark → system …
+  static void cycle() {
+    set(mode.value == ThemeMode.system
+        ? ThemeMode.light
+        : mode.value == ThemeMode.light
+            ? ThemeMode.dark
+            : ThemeMode.system);
+  }
+
+  static IconData icon() => mode.value == ThemeMode.light
+      ? Icons.light_mode
+      : mode.value == ThemeMode.dark
+          ? Icons.dark_mode
+          : Icons.brightness_auto;
+
+  static String label() => mode.value == ThemeMode.light
+      ? 'Light'
+      : mode.value == ThemeMode.dark
+          ? 'Dark'
+          : 'System';
 }

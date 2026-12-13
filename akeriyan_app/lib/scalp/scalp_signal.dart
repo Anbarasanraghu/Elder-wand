@@ -1,3 +1,6 @@
+import 'dart:math' as math;
+
+import 'liquidity.dart';
 import 'scalp_data.dart';
 
 /// A per-candle scalping signal with the evidence behind it. Algorithmic
@@ -12,6 +15,9 @@ class Signal {
   final ({double up, double mid, double low}) bb;
   final String verdict; // TAKE | CAUTION | AVOID
   final String guidance; // full plain-language description
+  final String tpReason; // why the target sits where it does
+  final double tpPips; // target distance in pips
+  final double slPips; // stop distance in pips
 
   Signal({
     required this.side,
@@ -29,11 +35,28 @@ class Signal {
     required this.bb,
     required this.verdict,
     required this.guidance,
+    this.tpReason = '',
+    this.tpPips = 0,
+    this.slPips = 0,
   });
 }
 
 class SignalEngine {
-  static Signal compute(List<Candle> c) {
+  /// Pip size per instrument (used to enforce a minimum target in pips).
+  static double pipSize(String symbol) {
+    switch (symbol) {
+      case 'XAU/USD':
+        return 0.1;
+      case 'XAG/USD':
+        return 0.01;
+      case 'USD/JPY':
+        return 0.01;
+      default:
+        return 0.0001;
+    }
+  }
+
+  static Signal compute(List<Candle> c, {String symbol = '', Liquidity? liq}) {
     final closes = c.map((x) => x.c).toList();
     final e9 = Indicators.ema(closes, 9);
     final e21 = Indicators.ema(closes, 21);
@@ -99,20 +122,66 @@ class SignalEngine {
       conf = 40;
     }
 
+    String f(double? v) => v == null ? '—' : v.toStringAsFixed(v > 100 ? 2 : 4);
+
+    // ---- entry / stop / target with a MINIMUM 50-pip target ----
     double? entry, sl, tp;
+    String tpReason = '';
+    double tpPips = 0, slPips = 0;
     if (side != 'WAIT' && atr > 0) {
+      final pip = pipSize(symbol);
+      final minTp = 50 * pip; // user's floor: never target less than 50 pips
+      final minSl = 20 * pip;
+      final slDist = math.max(atr * 1.2, minSl);
+
+      // Prefer targeting the next liquidity pool in the trade's direction; that
+      // resting-stop cluster is where price is genuinely drawn. Otherwise scale
+      // the target to volatility (2.5x ATR), never below the 50-pip floor.
+      final liqTarget =
+          liq == null ? null : (side == 'LONG' ? liq.nearestAbove : liq.nearestBelow);
+      final liqDist = liqTarget == null ? null : (liqTarget - price).abs();
+      double tpDist;
+      if (liqTarget != null &&
+          liqDist != null &&
+          liqDist >= minTp &&
+          liqDist <= atr * 12) {
+        tpDist = liqDist;
+        tpReason =
+            'Target sits at the ${side == 'LONG' ? 'buy-side liquidity (BSL)' : 'sell-side liquidity (SSL)'} '
+            'pool at ${f(liqTarget)} — the resting stops clustered there are the '
+            'magnet price is most likely to run for.';
+      } else {
+        final atrTarget = atr * 2.5;
+        if (atrTarget >= minTp) {
+          tpDist = atrTarget;
+          tpReason =
+              'Target = 2.5x ATR (volatility ${f(atr)}) ≈ ${(atrTarget / pip).round()} pips '
+              '— scaled to how far ${symbol.isEmpty ? 'this pair' : symbol} is actually '
+              'moving right now, so it is a realistic reach rather than a fixed guess.';
+        } else {
+          tpDist = minTp;
+          tpReason =
+              'Target floored to the 50-pip minimum — volatility is tight (ATR ${f(atr)}), '
+              'so a bigger objective would be unrealistic this session.';
+        }
+      }
+
+      final rr = slDist > 0 ? tpDist / slDist : 0;
+      tpReason += ' Risk-reward ≈ ${rr.toStringAsFixed(1)}R.';
+      tpPips = tpDist / pip;
+      slPips = slDist / pip;
+
       entry = price;
       if (side == 'LONG') {
-        sl = price - atr * 1.2;
-        tp = price + atr * 1.8;
+        sl = price - slDist;
+        tp = price + tpDist;
       } else {
-        sl = price + atr * 1.2;
-        tp = price - atr * 1.8;
+        sl = price + slDist;
+        tp = price - tpDist;
       }
     }
 
     // ---- verdict: TAKE / CAUTION / AVOID + full guidance ----
-    String f(double? v) => v == null ? '—' : v.toStringAsFixed(v > 100 ? 2 : 4);
     final extreme = side == 'LONG' ? rsi >= 72 : rsi <= 28;
     final thinVol = atr < price * 0.0004; // very low ATR ⇒ chop
     String verdict, guidance;
@@ -142,10 +211,11 @@ class SignalEngine {
       verdict = 'TAKE';
       guidance =
           'Clean $side setup with $conf% confidence: trend, momentum and '
-          'RSI all agree. Plan — enter near ${f(entry)}, stop ${f(sl)}, target '
-          '${f(tp)} (about 1.5R). Risk only 1–2% of your account, and move the '
-          'stop to break-even once price reaches +1R. Skip it if high-impact news '
-          'is due within a few minutes.';
+          'RSI all agree. Plan — enter near ${f(entry)}, stop ${f(sl)} '
+          '(${slPips.round()} pips), target ${f(tp)} (${tpPips.round()} pips). '
+          'Risk only 1–2% of your account, and move the stop to break-even once '
+          'price reaches +1R. Skip it if high-impact news is due within a few '
+          'minutes.';
     } else {
       verdict = 'CAUTION';
       guidance =
@@ -171,6 +241,9 @@ class SignalEngine {
       ema21: e21.last,
       atr: atr,
       bb: bb,
+      tpReason: tpReason,
+      tpPips: tpPips,
+      slPips: slPips,
     );
   }
 }

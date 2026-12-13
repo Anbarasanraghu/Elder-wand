@@ -66,6 +66,7 @@ dependencies:
   flutter_gemma_litertlm: any # LiteRT-LM engine (needed for gemma-3n E2B/E4B)
   pdf: ^3.11.1          # generate proposal / invoice PDFs
   printing: ^5.13.4     # share / print the generated PDFs
+  home_widget: ^0.7.0   # home-screen widget: live Scalp Terminal snapshot
   # openWakeWord on-device model. Vendored + patched (constructor defers tensor
   # allocation so the dynamic-input melspectrogram model can load).
   tflite_flutter:
@@ -87,6 +88,16 @@ dependency_overrides:
 dev_dependencies:
   flutter_test:
     sdk: flutter
+  flutter_launcher_icons: ^0.14.4 # generate launcher icons from the logo
+
+# Run `dart run flutter_launcher_icons` after saving the logo to the path below.
+flutter_launcher_icons:
+  android: true
+  ios: false
+  image_path: "assets/branding/logo.png"
+  adaptive_icon_background: "#000000"
+  adaptive_icon_foreground: "assets/branding/logo_fg.png"
+  min_sdk_android: 21
 
   # The "flutter_lints" package below contains a set of recommended lints to
   # encourage good coding practices. The lint set provided by the package is
@@ -109,6 +120,7 @@ flutter:
   assets:
     - assets/models/vosk-model-small-en-us-0.15.zip
     - assets/wakeword/
+    - assets/branding/
 
   fonts:
     - family: NDot

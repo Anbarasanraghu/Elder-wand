@@ -103,6 +103,13 @@ class ScalpReport {
                 _level('Price', _f(s.price), _accent),
               ]),
             ),
+            if (s.tpReason.isNotEmpty) ...[
+              pw.SizedBox(height: 12),
+              _h('Why this target — ${s.tpPips.round()} pips'),
+              pw.SizedBox(height: 4),
+              pw.Text(s.tpReason,
+                  style: pw.TextStyle(color: _ink, fontSize: 10, lineSpacing: 2)),
+            ],
             pw.SizedBox(height: 18),
             _h('Indicators'),
             pw.SizedBox(height: 8),

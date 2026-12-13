@@ -10,6 +10,7 @@ import 'memory_store.dart';
 import 'message_agent.dart';
 import 'crm/crm_config.dart';
 import 'overlay_app.dart';
+import 'splash_screen.dart';
 import 'theme.dart';
 import 'widgets/assistant_orb.dart';
 import 'widgets/gradient_border.dart';
@@ -34,6 +35,7 @@ void main() async {
     await AndroidAlarmManager.initialize(); // exact background alarms for the agent
   } catch (_) {}
   await CrmConfig.init(); // connect the cloud CRM if it's been set up
+  await AkTheme.load(); // restore the user's light/dark/system choice
   // Register the on-device LLM engine (LiteRT-LM) for the Gemma brain.
   try {
     await GemmaService.initEngine();
@@ -46,12 +48,52 @@ class AkeriyanApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return MaterialApp(
-      title: 'Elder Wand',
-      debugShowCheckedModeBanner: false,
-      theme: Ak.theme(),
-      home: const ConnectionScreen(),
+    return ValueListenableBuilder<ThemeMode>(
+      valueListenable: AkTheme.mode,
+      builder: (_, mode, __) => MaterialApp(
+        title: 'Elder Wand',
+        debugShowCheckedModeBanner: false,
+        theme: Ak.light(),
+        darkTheme: Ak.dark(),
+        themeMode: mode,
+        home: const SplashScreen(next: HomeGate()),
+      ),
     );
+  }
+}
+
+/// Opens the assistant straight away using saved backend settings — no connect
+/// form up front. The backend screen is still reachable from the home menu.
+class HomeGate extends StatefulWidget {
+  const HomeGate({super.key});
+  @override
+  State<HomeGate> createState() => _HomeGateState();
+}
+
+class _HomeGateState extends State<HomeGate> {
+  String? _url;
+  String _token = '';
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    final p = await SharedPreferences.getInstance();
+    setState(() {
+      _url = p.getString('backend_url') ?? '';
+      _token = p.getString('device_token') ?? '';
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_url == null) {
+      return Scaffold(backgroundColor: context.ak.bg, body: const SizedBox());
+    }
+    return AssistantScreen(backendUrl: _url!, token: _token);
   }
 }
 
@@ -152,53 +194,57 @@ class _ConnectionScreenState extends State<ConnectionScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final c = context.ak;
     return Scaffold(
       body: Stack(
         children: [
-          const DecoratedBox(
-            decoration: BoxDecoration(gradient: Ak.bgGradient),
-            child: SizedBox.expand(),
-          ),
+          Positioned.fill(child: ColoredBox(color: c.bg)),
           Positioned.fill(child: Ak.ambientGlow()),
           SafeArea(
           child: SingleChildScrollView(
-            padding: const EdgeInsets.fromLTRB(24, 32, 24, 24),
+            padding: const EdgeInsets.fromLTRB(24, 12, 24, 24),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                const SizedBox(height: 12),
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: IconButton(
+                    onPressed: AkTheme.cycle,
+                    tooltip: 'Theme: ${AkTheme.label()}',
+                    icon: Icon(AkTheme.icon(), color: c.textMid),
+                  ),
+                ),
                 const Center(
                     child: AssistantOrb(state: OrbState.idle, size: 150)),
                 const SizedBox(height: 20),
                 Center(
                   child: Text(
                     'ELDER WAND',
-                    style: Ak.display(size: 34, spacing: 4, color: Ak.textHi),
+                    style: Ak.display(size: 34, spacing: 4, color: c.textHi),
                   ),
                 ),
                 const SizedBox(height: 8),
                 Center(
                   child: Text('YOUR PERSONAL AI',
-                      style: Ak.display(
-                          size: 12, spacing: 4, color: Ak.textMid)),
+                      style: Ak.display(size: 12, spacing: 4, color: c.textMid)),
                 ),
                 const SizedBox(height: 40),
                 _field(_urlController, 'Backend URL', Icons.dns,
-                    hint: 'http://192.168.1.35:8000'),
+                    hint: 'http://192.168.1.35:8000', ak: c),
                 const SizedBox(height: 16),
                 _field(_tokenController, 'Device Token', Icons.key,
-                    obscure: true),
+                    obscure: true, ak: c),
                 const SizedBox(height: 28),
                 _primaryButton(),
                 const SizedBox(height: 14),
                 TextButton.icon(
                   onPressed: _openAssistant,
-                  icon: const Icon(Icons.mic_none, color: Ak.cyan),
-                  label: const Text('Skip & open assistant',
-                      style: TextStyle(color: Ak.cyan)),
+                  icon: Icon(Icons.mic_none, color: c.accent),
+                  label: Text('Skip & open assistant',
+                      style: TextStyle(color: c.accent)),
                 ),
                 const SizedBox(height: 20),
-                _statusCard(),
+                _statusCard(c),
               ],
             ),
           ),
@@ -209,20 +255,20 @@ class _ConnectionScreenState extends State<ConnectionScreen> {
   }
 
   Widget _field(TextEditingController c, String label, IconData icon,
-      {String? hint, bool obscure = false}) {
+      {String? hint, bool obscure = false, required AkColors ak}) {
     return GradientBorder(
       radius: 16,
       padding: const EdgeInsets.symmetric(horizontal: 8),
       child: TextField(
         controller: c,
         obscureText: obscure,
-        style: const TextStyle(color: Ak.textHi),
+        style: TextStyle(color: ak.textHi),
         decoration: InputDecoration(
           labelText: label,
           hintText: hint,
-          labelStyle: const TextStyle(color: Ak.textLo),
-          hintStyle: const TextStyle(color: Ak.textLo),
-          prefixIcon: Icon(icon, color: Ak.purple, size: 20),
+          labelStyle: TextStyle(color: ak.textLo),
+          hintStyle: TextStyle(color: ak.textLo),
+          prefixIcon: Icon(icon, color: ak.accent, size: 20),
           filled: false,
           border: InputBorder.none,
           enabledBorder: InputBorder.none,
@@ -261,10 +307,10 @@ class _ConnectionScreenState extends State<ConnectionScreen> {
     );
   }
 
-  Widget _statusCard() {
+  Widget _statusCard(AkColors ak) {
     return Container(
       padding: const EdgeInsets.all(16),
-      decoration: Ak.glass(),
+      decoration: ak.card(),
       child: Row(
         children: [
           Icon(_statusIcon, color: _statusColor, size: 22),
