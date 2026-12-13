@@ -29,10 +29,16 @@ def classify(text: str) -> str:
     return "local"
 
 
-async def generate(question: str, sources: list[dict]) -> str:
+async def generate(question: str, sources: list[dict]) -> tuple[str, str | None]:
+    """Report a safe failure category without returning request or provider details."""
     key = settings.nvidia_api_key.get_secret_value().strip()
     if not key:
-        return ""
+        return "", "missing_key"
+    model = settings.nvidia_model.strip()
+    if not model or not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", model):
+        return "", "invalid_model_format"
+    if not re.fullmatch(r"[A-Za-z0-9_.-]+", key):
+        return "", "invalid_key_format"
     instructions = (
         "Answer the user clearly in their language. You cannot run actions. "
         "For coding include usable code and a short spoken introduction."
@@ -50,16 +56,26 @@ async def generate(question: str, sources: list[dict]) -> str:
             response = await client.post(
                 "https://integrate.api.nvidia.com/v1/chat/completions",
                 headers={"Authorization": f"Bearer {key}"},
-                json={"model": settings.nvidia_model, "temperature": 0.2,
+                json={"model": model, "temperature": 0.2,
                       "max_tokens": 500 if sources else 2048, "stream": False,
                       "messages": [{"role": "system", "content": instructions},
                                    {"role": "user", "content": json.dumps(payload)}]},
             )
+            if response.status_code == 202:
+                return "", "pending"
             response.raise_for_status()
             content = response.json()["choices"][0]["message"]["content"]
-            return content.strip() if isinstance(content, str) else ""
-    except (httpx.HTTPError, ValueError, KeyError, IndexError, TypeError):
-        return ""
+            if isinstance(content, str) and content.strip():
+                return content.strip(), None
+            return "", "empty_reply"
+    except httpx.HTTPStatusError as exc:
+        return "", f"http_{exc.response.status_code}"
+    except httpx.TimeoutException:
+        return "", "timeout"
+    except httpx.HTTPError:
+        return "", "network_error"
+    except (ValueError, KeyError, IndexError, TypeError):
+        return "", "invalid_response"
 
 
 async def respond(text: str) -> dict:
@@ -68,11 +84,12 @@ async def respond(text: str) -> dict:
         return {"route": "local"}
     if route == "web":
         sources = await websearch.retrieve(SEARCH.sub("", text, count=1))
-        summary = await generate(text, sources) if sources else ""
+        summary, error = await generate(text, sources) if sources else ("", None)
         return {"route": "web", "provider": "nvidia" if summary else "extract",
+                **({"nvidia_error": error} if error else {}),
                 "speak": summary or websearch.extract(sources),
                 "sources": [{"title": s["title"], "url": s["url"]} for s in sources]}
-    answer = await generate(text, [])
+    answer, error = await generate(text, [])
     if not answer:
-        return {"route": "local", "reason": "cloud_unavailable"}
+        return {"route": "local", "reason": "cloud_unavailable", "nvidia_error": error}
     return {"route": "cloud", "provider": "nvidia", "speak": answer}

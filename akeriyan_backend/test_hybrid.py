@@ -32,7 +32,22 @@ class HybridTest(unittest.TestCase):
             generate.assert_not_called()
 
     def test_missing_key(self):
-        self.assertEqual(self.ask("write python code")["reason"], "cloud_unavailable")
+        result = self.ask("write python code")
+        self.assertEqual(result["reason"], "cloud_unavailable")
+        self.assertEqual(result["nvidia_error"], "missing_key")
+
+    def test_provider_status_without_sensitive_details(self):
+        with patch.object(settings, "nvidia_api_key", SecretStr("dummy")), \
+                patch.object(httpx.AsyncClient, "post") as post:
+            for status in (401, 403, 404, 429, 503):
+                post.return_value = httpx.Response(status, text="private provider body",
+                    request=httpx.Request("POST", "https://example.org"))
+                result = self.ask("write python code")
+                self.assertEqual(result["nvidia_error"], f"http_{status}")
+                self.assertNotIn("dummy", str(result))
+                self.assertNotIn("private provider body", str(result))
+            settings.nvidia_api_key = SecretStr("dummy" + chr(92))
+            self.assertEqual(self.ask("write python code")["nvidia_error"], "invalid_key_format")
 
     def test_web_extract_and_empty(self):
         article = {"title": "Example", "url": "https://example.org/topic",
@@ -59,4 +74,6 @@ class HybridTest(unittest.TestCase):
                 self.assertEqual(self.ask("research rain")["provider"], "nvidia")
                 self.assertIn("Evidence", post.call_args.kwargs["json"]["messages"][1]["content"])
                 post.side_effect = httpx.ReadTimeout("timeout")
-                self.assertEqual(self.ask("search rain")["provider"], "extract")
+                result = self.ask("search rain")
+                self.assertEqual(result["provider"], "extract")
+                self.assertEqual(result["nvidia_error"], "timeout")
