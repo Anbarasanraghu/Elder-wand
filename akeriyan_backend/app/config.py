@@ -1,7 +1,10 @@
 from pydantic_settings import BaseSettings
+from pydantic import SecretStr
 
 
 class Settings(BaseSettings):
+    nvidia_api_key: SecretStr = SecretStr("")
+    nvidia_model: str = "meta/llama-3.3-70b-instruct"
     app_name: str = "Elder Wand Backend"
     version: str = "0.2.0"
 

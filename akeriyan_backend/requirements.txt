@@ -13,6 +13,7 @@ python-multipart>=0.0.9
 
 # HTTP for the free skills (Open-Meteo, Google News, DuckDuckGo, markets, …)
 httpx>=0.27
+ddgs==9.16.1
 
 # Document retrieval (RAG)
 numpy>=1.26

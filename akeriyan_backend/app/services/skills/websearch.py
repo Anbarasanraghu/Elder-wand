@@ -1,39 +1,77 @@
-"""Quick facts via DuckDuckGo Instant Answer API — free, no key.
+"""Fetch live search excerpts and article text. Never fetch arbitrary result URLs."""
+import asyncio
+import re
+from urllib.parse import quote, urlsplit
 
-If DDG has no instant answer, we let the local LLM answer from its own
-knowledge, so the user still gets a useful spoken reply.
-"""
 import httpx
+from ddgs import DDGS
 
-from app.services.nlu import llm_nlu
 
-_client = httpx.AsyncClient(timeout=10.0)
+def _results(query: str) -> list[dict]:
+    try:
+        return DDGS(timeout=7).text(query, backend="bing,yahoo,google", max_results=6)
+    except Exception:
+        return []
+
+
+async def _article(query: str) -> list[dict]:
+    try:
+        async with httpx.AsyncClient(timeout=7, follow_redirects=True) as client:
+            response = await client.get(
+                "https://en.wikipedia.org/api/rest_v1/page/summary/" +
+                quote(query.replace(" ", "_"), safe=""),
+                headers={"User-Agent": "ElderWand/1.0 (https://elder-wand.onrender.com)"},
+            )
+            response.raise_for_status()
+            page = response.json()
+            if page.get("type") == "disambiguation":
+                return []
+            return [{"title": page["title"], "body": page["extract"],
+                     "href": page["content_urls"]["desktop"]["page"]}]
+    except (httpx.HTTPError, KeyError, ValueError, TypeError):
+        return []
+
+
+async def retrieve(query: str) -> list[dict]:
+    query = re.sub(r"^(?:what is|what are|define|explain)\s+", "", query.strip(), flags=re.I)
+    query = query.rstrip("?. ")[:350]
+    if not query:
+        return []
+    try:
+        article, results = await asyncio.wait_for(asyncio.gather(
+            _article(query), asyncio.to_thread(_results, query)
+        ), timeout=16)
+    except asyncio.TimeoutError:
+        return []
+    sources = []
+    seen = set()
+    for row in article + results:
+        url = row.get("href") or ""
+        try:
+            parsed = urlsplit(url)
+        except ValueError:
+            continue
+        body = " ".join((row.get("body") or "").split())
+        if (parsed.scheme != "https" or not parsed.hostname or parsed.username
+                or len(body) < 35 or parsed.hostname in seen):
+            continue
+        seen.add(parsed.hostname)
+        sources.append({"title": (row.get("title") or parsed.hostname)[:150],
+                        "url": url, "excerpt": body[:1000]})
+        if len(sources) == 4:
+            break
+    return sources
+
+
+def extract(sources: list[dict]) -> str:
+    if not sources:
+        return "I couldn't retrieve a reliable web result. Try a more specific search."
+    first = sources[0]
+    text = " ".join(re.split(r"(?<=[.!?])\s+", first["excerpt"])[:2])
+    if len(text) > 500:
+        text = text[:500].rsplit(" ", 1)[0] + "…"
+    return f"According to {urlsplit(first['url']).hostname}, {text}"
 
 
 async def search(query: str) -> str:
-    query = (query or "").strip()
-    if not query:
-        return "What would you like me to look up?"
-    try:
-        r = await _client.get(
-            "https://api.duckduckgo.com/",
-            params={"q": query, "format": "json", "no_html": 1,
-                    "skip_disambig": 1},
-        )
-        d = r.json()
-        answer = d.get("AbstractText") or d.get("Answer")
-        if not answer:
-            topics = d.get("RelatedTopics") or []
-            for t in topics:
-                if isinstance(t, dict) and t.get("Text"):
-                    answer = t["Text"]
-                    break
-        if answer:
-            # Keep it speakable — first couple of sentences only.
-            parts = answer.replace("\n", " ").split(". ")
-            return ". ".join(parts[:2]).strip().rstrip(".") + "."
-    except Exception:
-        pass
-
-    # Fallback: ask the local LLM to answer the question directly.
-    return await llm_nlu.free_chat(query)
+    return extract(await retrieve(query))

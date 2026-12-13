@@ -3,7 +3,8 @@ import json
 
 from fastapi import APIRouter, Depends
 from fastapi.responses import StreamingResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
+from app.services.nlu.hybrid import respond
 
 from app.core.security import verify_token
 from app.services.nlu import orchestrator
@@ -22,6 +23,15 @@ class NLURequest(BaseModel):
     lat: float | None = None   # device GPS, so weather/briefing use where you are
     lon: float | None = None
     lang: str = "en"           # 'ta' -> reply in Tamil
+
+
+class HybridRequest(BaseModel):
+    text: str = Field(min_length=1, max_length=12000)
+
+
+@router.post("/assistant/route")
+async def hybrid_route(req: HybridRequest):
+    return await respond(req.text.strip())
 
 
 @router.post("/nlu/parse")
