@@ -3,6 +3,8 @@ from pydantic import SecretStr
 
 
 class Settings(BaseSettings):
+    context_dev_api_key: SecretStr = SecretStr("")
+    context_dev_api_key_2: SecretStr = SecretStr("")
     nvidia_api_key: SecretStr = SecretStr("")
     nvidia_model: str = "nvidia/nemotron-3.5-lightning-30b-a3b"
     app_name: str = "Elder Wand Backend"

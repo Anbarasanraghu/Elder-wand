@@ -29,6 +29,12 @@ class HybridRequest(BaseModel):
     text: str = Field(min_length=1, max_length=12000)
 
 
+@router.post("/assistant/context")
+async def context_command(req: HybridRequest):
+    from app.services.context_dev import command
+    return {"answer": await command(req.text.strip())}
+
+
 @router.post("/assistant/route")
 async def hybrid_route(req: HybridRequest):
     return await respond(req.text.strip())

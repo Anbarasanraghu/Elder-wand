@@ -37,15 +37,25 @@ async def retrieve(query: str) -> list[dict]:
     query = query.rstrip("?. ")[:350]
     if not query:
         return []
+    from app.services.context_dev import search_rows
+    rows = await search_rows(query)
+    if rows:
+        sources = _sources(rows)
+        if sources:
+            return sources
     try:
         article, results = await asyncio.wait_for(asyncio.gather(
             _article(query), asyncio.to_thread(_results, query)
         ), timeout=16)
     except asyncio.TimeoutError:
         return []
+    return _sources(article + results)
+
+
+def _sources(rows):
     sources = []
     seen = set()
-    for row in article + results:
+    for row in rows:
         url = row.get("href") or ""
         try:
             parsed = urlsplit(url)
