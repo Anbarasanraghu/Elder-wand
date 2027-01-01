@@ -172,3 +172,27 @@ class JobTests(unittest.TestCase):
             self.assertEqual(jobs.cinema.supports(text, evidence, "Chennai", date(2027, 1, 1)), expected)
         self.assertFalse(jobs.cinema.requested("Explain the history of cinema"))
         self.assertFalse(jobs.cinema.requested("Watch a movie at home tonight"))
+
+    def test_casual_movie_request_uses_phone_context_and_excludes_elapsed_shows(self):
+        spec = dict(self.spec, text="plan to go a movie", mode="Auto", level=2, web=True)
+        self.post("create", 422, **spec)
+        visit = dict(city="Chennai", day="2027-01-01", localTime="2027-01-01T18:50")
+        job = self.post("create", **spec, outing=visit)[0]
+        self.assertEqual(job["state"], "Running")
+        self.assertEqual(len(job["steps"][0]["query"].splitlines()), 3)
+        shows = [dict(title="Chennai cinema showtimes", url="https://example.org/"+hour,
+                      excerpt="North Star at Test Cinema on 1 Jan 2027 "+hour+":30") for hour in ("14", "20")]
+        with patch.object(jobs.work.websearch, "retrieve", return_value=shows) as lookup:
+            self.tick()
+            self.assertEqual(lookup.await_count, 3)
+        evidence = self.post("list")[0]["results"][0]
+        self.assertIn("20:30", evidence)
+        self.assertNotIn("14:30", evidence)
+        self.assertEqual(self.post("create", **dict(spec, level=1), outing=visit)[0]["state"], "Awaiting approval")
+
+    def test_automatic_discovery_still_requires_public_query_approval(self):
+        with patch.object(jobs.work, "model", return_value='{"roles":["Research"],"queries":["latest news"],"needs_web":true}'):
+            job = self.post("create", **dict(self.spec, mode="Auto", discover=True, level=2))[0]
+            self.assertTrue(job["spec"]["web"])
+            self.assertEqual(job["state"], "Awaiting approval")
+            self.assertFalse(self.tick())

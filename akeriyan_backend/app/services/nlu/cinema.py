@@ -1,6 +1,6 @@
 """Require local, dated evidence for requests to go to a cinema."""
 import re
-from datetime import date
+from datetime import date, datetime
 
 from fastapi import HTTPException
 
@@ -13,7 +13,8 @@ def requested(text):
     return (TITLE.search(text) and not re.search(
         r"\b(?:netflix|at home|streaming|ott|screenplay|movie review|movie script)\b", text, re.I)
         and re.search(r"\b(?:tonight|today|tomorrow|nearby|near me|show\s*times?|"
-                      r"movie night|tickets?|now showing|showings?|city:|"
+                      r"movie night|tickets?|now showing|showings?|city|going|watch|plan|"
+                      r"go (?:a |the )?(?:movie|film)|"
                       r"go (?:out )?(?:to |for )(?:a |the )?(?:movie|theatre|theater|cinema))\b", text, re.I))
 
 
@@ -40,6 +41,10 @@ def plan(req):
         raise HTTPException(422, "Enable public web searches in Plan settings to look up local showtimes.")
     steps = [{"role": "Search", "query": f"{name} cinema movie showtimes {day.isoformat()}"},
              {"role": "Planning"}]
+    if req.local_time:
+        steps[0]["query"] = "\n".join([
+            steps[0]["query"], f"{name} theatres now showing {day:%d %B %Y} timings",
+            f"{name} movie tickets cinemas {day:%b %d %Y} show times"])
     if req.depth == "Deep":
         steps.append({"role": "Review"})
     if req.depth != "Quick":
@@ -56,7 +61,7 @@ def matches(text, city, day):
             and any(d.casefold() in normalized.casefold() or d in text for d in dates))
 
 
-def supports(draft, evidence, city, day):
+def supports(draft, evidence, city, day, local=None):
     if not matches(re.sub(r"https?://\S+", "", draft), city, day):
         return False
     valid = set()
@@ -67,8 +72,25 @@ def supports(draft, evidence, city, day):
         listing = rows[0] + " " + " ".join(rows[2:])
         if matches(listing, city, day):
             valid.update(times(listing))
-    return times(draft).issubset(valid) and bool(valid)
+    return times(draft).issubset(valid) and bool(valid) and upcoming(draft, local, day, all)
+
+
+def upcoming(text, local, day, check=any):
+    if local is None or day > local.date():
+        return True
+    if day < local.date():
+        return False
+    minutes = []
+    for value in times(text):
+        for fmt in ("%I:%M%p", "%H:%M"):
+            try:
+                parsed = datetime.strptime(value, fmt)
+            except ValueError:
+                continue
+            minutes.append(parsed.hour * 60 + parsed.minute)
+            break
+    return bool(minutes) and check(t > local.hour * 60 + local.minute for t in minutes)
 
 
 def times(text):
-    return {re.sub(r"[ .]", "", t.lower()).lstrip("0") for t in CLOCK.findall(text)}
+    return {re.sub(r"[ .]", "", t.lower()).removeprefix("0") for t in CLOCK.findall(text)}

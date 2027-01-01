@@ -6,7 +6,7 @@ import logging
 import re
 import time
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -20,10 +20,18 @@ from app.services.nlu import cinema, work
 router = APIRouter(prefix="/v1/assistant/jobs", dependencies=[Depends(verify_token)])
 
 
+class Outing(BaseModel):
+    city: str = Field(min_length=2, max_length=60, pattern=r"^[\p{L} .'-]+$")
+    day: date
+    localTime: datetime
+
+
 class Request(work.Objective):
     level: Literal[1, 2, 3] = 1
     context: str = Field(default="", max_length=3500)
     project: int | None = None
+    outing: Outing | None = None
+    discover: bool = False
 
 
 @contextmanager
@@ -69,14 +77,23 @@ async def create(req: Request):
     if req.project is not None and not project:
         raise HTTPException(404, "Project unavailable")
     spec = work.Objective.model_validate(req.model_dump())
-    if req.level == 3 and cinema.requested(req.text):
+    spec.local_time = None
+    if req.outing:
+        visit = req.outing
+        if not req.web or not cinema.TITLE.search(req.text) or visit.day < visit.localTime.date():
+            raise HTTPException(422, "Choose a current or upcoming cinema date.")
+        spec.text = f"City: {visit.city}; Date: {visit.day}; Movie night. {req.text}"[:4000]
+        spec.local_time = visit.localTime
+    if req.level == 3 and cinema.requested(spec.text):
         raise HTTPException(422, "Choose level 1 or 2 for a date-specific cinema visit.")
-    steps = await work.plan(spec, req.context)
+    steps = await work.plan(spec, req.context, req.discover)
     steps.append({"role": "Verify"})
-    job = dict(spec=spec.model_dump(), steps=steps, results=[], context=req.context,
+    job = dict(spec=spec.model_dump(mode="json"), steps=steps, results=[], context=req.context,
                project=req.project, projectName=project["name"] if project else None,
                level=req.level, attempts=0, cycle=1, history=[])
-    state = "Running" if req.level == 2 and not req.web else "Awaiting approval"
+    if req.outing:
+        job["outing"] = req.outing.model_dump(mode="json")
+    state = "Running" if req.level == 2 and (req.outing or not spec.web) else "Awaiting approval"
     with db() as c:
         c.execute("INSERT INTO assistant_jobs VALUES(?,?,?,0,?)",
                   (uuid.uuid4().hex, state, time.time(), json.dumps(job)))
@@ -168,7 +185,8 @@ async def perform(job):
         if job["spec"]["web"] and (not cited or cited - urls(evidence)):
             return False, "Cite exact retrieved URLs only. Include at least one source URL."
         if cinema.requested(job["spec"]["text"]) and not cinema.supports(
-                draft, evidence, *cinema.details(job["spec"]["text"])):
+                draft, evidence, *cinema.details(job["spec"]["text"]),
+                work.Objective(**job["spec"]).local_time):
             return False, "Give the requested city, date and only exact showtimes in cited listings."
         verdict = await work.model(
             'Independently assess whether the draft answers the objective, avoids unsupported '
