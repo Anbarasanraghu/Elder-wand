@@ -7,7 +7,7 @@ from pydantic import BaseModel, Field
 from app.services.nlu.hybrid import respond
 
 from app.core.security import verify_token
-from app.services.nlu import orchestrator
+from app.services.nlu import orchestrator, work
 from app.services.nlu.orchestrator import understand
 from app.services.nlu import fast_rules, llm_nlu
 from app.services.tts import piper_service
@@ -141,3 +141,11 @@ async def get_facts():
 async def get_briefing():
     """Proactive morning briefing: weather + top news, ready to speak."""
     return {"speak": await briefing.morning_briefing()}
+
+
+@router.post("/assistant/plan")
+async def prepare_plan(req: work.Objective):
+    return await work.plan(req)
+
+
+router.post("/assistant/step")(work.run_stage)

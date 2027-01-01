@@ -6,6 +6,7 @@ restarts, unlike the short conversation memory in session.py.
 import os
 import re
 import sqlite3
+from contextlib import closing
 from datetime import datetime
 
 _DB_PATH = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(
@@ -28,7 +29,7 @@ def remember(text: str) -> str:
     text = (text or "").strip().rstrip(".")
     if not text:
         return "There was nothing to remember."
-    with _conn() as c:
+    with closing(_conn()) as c, c:
         # avoid exact duplicates
         existing = c.execute(
             "SELECT 1 FROM facts WHERE lower(text)=lower(?)", (text,)
@@ -40,7 +41,7 @@ def remember(text: str) -> str:
 
 
 def all_facts() -> list[str]:
-    with _conn() as c:
+    with closing(_conn()) as c, c:
         rows = c.execute("SELECT text FROM facts ORDER BY id").fetchall()
     return [r[0] for r in rows]
 
@@ -55,7 +56,7 @@ def recall_spoken() -> str:
 def forget(query: str | None) -> str:
     """Forget matching facts, or everything if query is 'everything'/empty-all."""
     q = (query or "").strip().lower()
-    with _conn() as c:
+    with closing(_conn()) as c, c:
         if q in ("", "everything", "all", "it all"):
             c.execute("DELETE FROM facts")
             return "Done. I've forgotten everything."

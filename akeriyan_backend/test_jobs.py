@@ -1,0 +1,136 @@
+import asyncio
+import tempfile
+import unittest
+from unittest.mock import patch
+
+from fastapi.testclient import TestClient
+from app.api import jobs
+from app.main import app
+from app.config import settings
+
+
+class JobTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        for obj, key, value in [(jobs.projects, "_DB_PATH", tmp.name+"/projects.db"),
+                                (jobs.memory, "_DB_PATH", tmp.name+"/memory.db"),
+                                (settings, "device_token", "test")]:
+            override = patch.object(obj, key, value)
+            override.start()
+            self.addCleanup(override.stop)
+        self.client = TestClient(app)
+        self.addCleanup(self.client.close)
+        self.spec = dict(text="Research solar energy", mode="Research", depth="Quick")
+        self.pass_review = '{"pass":true,"reason":"Matches evidence"}'
+
+    def post(self, path, status=200, **data):
+        r = self.client.post("/v1/assistant/jobs/"+path, json=data,
+                             headers={"Authorization": "Bearer test"})
+        self.assertEqual(r.status_code, status, r.text)
+        return r.json()
+
+    def command(self, job, action, status=200):
+        return self.post("control", status, id=job["id"], version=job["version"], action=action)
+
+    def tick(self):
+        return asyncio.run(jobs.tick())
+
+    def due(self):
+        with jobs.db() as c:
+            c.execute("UPDATE assistant_jobs SET due=0")
+
+    def test_research_to_storage(self):
+        jobs.memory.remember("Prefer solar energy")
+        p = jobs.projects.add_project({"name": "Roof"})
+        ctx = self.post("context", **self.spec)
+        self.assertEqual(ctx["facts"], ["Prefer solar energy"])
+        source = dict(url="https://example.org", title="Solar", excerpt="Evidence")
+        draft = "Supported https://example.org"
+        with patch.object(jobs.work, "model", side_effect=[
+                '{"roles":["Research"],"queries":["solar"]}', "Bad https://fake.org",
+                draft, self.pass_review]) as model, patch.object(
+                jobs.work.websearch, "retrieve", return_value=[source]) as search:
+            job = self.post("create", **self.spec, web=True, level=2, context=ctx["facts"][0], project=p["id"])[0]
+            self.assertFalse(self.tick())
+            self.command(job, "Resume", 409)
+            self.command(job, "Approve")
+            self.command(job, "Approve", 409)
+            for _ in range(5):
+                self.assertTrue(self.tick())
+            self.assertFalse(self.tick())
+            search.assert_awaited_once_with("solar")
+            self.assertIn("Prefer solar energy", model.await_args_list[1].args[0])
+        job = self.post("list")[0]
+        self.assertEqual(job["state"], "Complete")
+        self.assertEqual(job["results"][-2], draft)
+        self.assertNotIn(draft, jobs.memory.all_facts())
+        job = self.command(job, "Remember")[0]
+        self.assertIn(draft, jobs.memory.all_facts())
+        job = self.command(job, "Append")[0]
+        self.command(job, "Append", 409)
+        self.assertEqual(jobs.projects.get_project(p["id"])["notes"].strip(), draft)
+
+    def test_schedule(self):
+        job = self.post("create", **self.spec, level=3)[0]
+        self.command(job, "Approve")
+        with patch.object(jobs.work, "model", side_effect=["draft", self.pass_review]*3):
+            for _ in range(3):
+                self.due()
+                self.tick()
+                self.tick()
+                self.assertFalse(self.tick())
+        job = self.post("list")[0]
+        self.assertEqual(job["state"], "Complete")
+        self.assertEqual(len(job["history"]), 2)
+        self.assertIn("unchanged", job["comparison"])
+
+    def test_worker_reclaims_expired_lease_and_rejects_bad_reviews(self):
+        self.post("create", **self.spec, level=2)
+        jobs.claim()
+        self.due()
+
+        async def exercise():
+            task = asyncio.create_task(jobs.worker())
+            try:
+                for _ in range(100):
+                    await asyncio.sleep(.01)
+                    if jobs.listing()[0]["state"] == "Interrupted":
+                        return
+                self.fail("Worker did not stop after repeated rejection")
+            finally:
+                task.cancel()
+                await asyncio.gather(task, return_exceptions=True)
+
+        with patch.object(jobs.work, "model", side_effect=[
+                "draft", '{"pass":false,"reason":"Incomplete"}',
+                "revised", '{"pass":false,"reason":"Still incomplete"}']):
+            asyncio.run(exercise())
+        job = self.post("list")[0]
+        self.assertEqual(job["error"], "Still incomplete")
+        self.command(job, "Append", 409)
+
+    def test_lease_pause_cancel(self):
+        self.post("create", **self.spec, level=2)
+        leased = jobs.claim()
+        self.assertIsNone(jobs.claim())
+        job = self.command(leased, "Pause")[0]
+        with jobs.db() as c, self.assertRaises(jobs.HTTPException):
+            jobs.save(c, leased, "Complete")
+        job = self.command(job, "Resume")[0]
+        job = self.command(job, "Cancel")[0]
+        self.assertFalse(self.tick())
+        self.assertEqual(self.command(job, "Delete"), [])
+
+    def test_failure(self):
+        self.post("create", **self.spec, level=2)
+        with patch.object(jobs.work, "model", side_effect=TimeoutError):
+            for _ in range(3):
+                self.due()
+                self.assertTrue(self.tick())
+        job = self.post("list")[0]
+        self.assertEqual(job["state"], "Interrupted")
+        self.command(job, "Remember", 409)
+
+    def test_auth(self):
+        self.assertEqual(self.client.post("/v1/assistant/jobs/list").status_code, 401)

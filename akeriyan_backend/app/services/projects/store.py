@@ -6,6 +6,7 @@ Path resolves to app/akeriyan_projects.db (same pattern as the other stores).
 import json
 import os
 import sqlite3
+from contextlib import closing
 from datetime import datetime
 
 _DB_PATH = os.path.join(
@@ -66,7 +67,7 @@ def add_project(data: dict) -> dict:
         "notes": (data.get("notes") or "").strip(),
         "value": float(data.get("value") or 0),
     }
-    with _conn() as c:
+    with closing(_conn()) as c, c:
         cur = c.execute(
             "INSERT INTO projects(name,company,service,status,milestones,deadline,"
             "notes,value,created_at,updated_at) VALUES(:name,:company,:service,"
@@ -78,13 +79,13 @@ def add_project(data: dict) -> dict:
 
 
 def list_projects() -> list[dict]:
-    with _conn() as c:
+    with closing(_conn()) as c, c:
         rows = c.execute("SELECT * FROM projects ORDER BY updated_at DESC").fetchall()
     return [_row(r) for r in rows]
 
 
 def get_project(pid: int) -> dict | None:
-    with _conn() as c:
+    with closing(_conn()) as c, c:
         r = c.execute("SELECT * FROM projects WHERE id=?", (pid,)).fetchone()
     return _row(r) if r else None
 
@@ -103,11 +104,11 @@ def update_project(pid: int, data: dict) -> dict | None:
     fields.append("updated_at=?")
     vals.append(datetime.now().isoformat())
     vals.append(pid)
-    with _conn() as c:
+    with closing(_conn()) as c, c:
         c.execute(f"UPDATE projects SET {','.join(fields)} WHERE id=?", vals)
     return get_project(pid)
 
 
 def delete_project(pid: int) -> bool:
-    with _conn() as c:
+    with closing(_conn()) as c, c:
         return c.execute("DELETE FROM projects WHERE id=?", (pid,)).rowcount > 0

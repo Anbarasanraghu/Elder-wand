@@ -17,8 +17,10 @@ from app.api.routes_rag import router as rag_router
 from app.api.routes_email import router as email_router
 from app.services.llm import ollama_service
 from app.services.alerts import checker
+from app.api import jobs
 
 app = FastAPI(title=settings.app_name, version=settings.version)
+app.include_router(jobs.router)
 
 # Allow the Flutter web build (running in a browser on localhost) to call the
 # backend cross-origin. Wide-open is fine for a personal LAN dev backend that
@@ -70,8 +72,15 @@ async def _warmup():
 
 @app.on_event("startup")
 async def _start_background():
+    app.state.job_worker = asyncio.create_task(jobs.worker())
     asyncio.create_task(_alerts_loop())
     asyncio.create_task(_warmup())
+
+
+@app.on_event("shutdown")
+async def stop_worker():
+    app.state.job_worker.cancel()
+    await asyncio.gather(app.state.job_worker, return_exceptions=True)
 
 @app.get("/v1/health")
 async def health():
