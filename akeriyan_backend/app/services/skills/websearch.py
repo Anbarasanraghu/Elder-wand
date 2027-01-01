@@ -32,7 +32,7 @@ async def _article(query: str) -> list[dict]:
         return []
 
 
-async def retrieve(query: str) -> list[dict]:
+async def retrieve(query: str, *, accept=None) -> list[dict]:
     query = re.sub(r"^(?:what is|what are|define|explain)\s+", "", query.strip(), flags=re.I)
     query = query.rstrip("?. ")[:350]
     if not query:
@@ -40,7 +40,7 @@ async def retrieve(query: str) -> list[dict]:
     from app.services.context_dev import search_rows
     rows = await search_rows(query)
     if rows:
-        sources = _sources(rows)
+        sources = _sources(rows, accept)
         if sources:
             return sources
     try:
@@ -49,10 +49,10 @@ async def retrieve(query: str) -> list[dict]:
         ), timeout=16)
     except asyncio.TimeoutError:
         return []
-    return _sources(article + results)
+    return _sources(article + results, accept)
 
 
-def _sources(rows):
+def _sources(rows, accept=None):
     sources = []
     seen = set()
     for row in rows:
@@ -65,9 +65,12 @@ def _sources(rows):
         if (parsed.scheme != "https" or not parsed.hostname or parsed.username
                 or len(body) < 35 or parsed.hostname in seen):
             continue
+        source = {"title": (row.get("title") or parsed.hostname)[:150],
+                  "url": url, "excerpt": body[:1000]}
+        if accept is not None and not accept(source):
+            continue
         seen.add(parsed.hostname)
-        sources.append({"title": (row.get("title") or parsed.hostname)[:150],
-                        "url": url, "excerpt": body[:1000]})
+        sources.append(source)
         if len(sources) == 4:
             break
     return sources

@@ -134,3 +134,41 @@ class JobTests(unittest.TestCase):
 
     def test_auth(self):
         self.assertEqual(self.client.post("/v1/assistant/jobs/list").status_code, 401)
+
+    def test_movie_clarification(self):
+        with patch.object(jobs.work, "model") as model:
+            result = self.post("create", 422, **dict(self.spec, text="I want to watch a movie tonight"))
+            self.assertIn("city", result["detail"])
+            spec = dict(self.spec, text="Movie tonight in Chennai on 2027-01-01")
+            self.assertIn("public web", self.post("create", 422, **spec)["detail"])
+            job = self.post("create", **spec, web=True)[0]
+            self.assertEqual(job["steps"][0]["query"], "Chennai cinema movie showtimes 2027-01-01")
+            self.assertEqual(job["steps"][1]["role"], "Planning")
+            model.assert_not_called()
+
+    def test_movie_rejects_vacations_and_wrong_dates(self):
+        travel = dict(title="Summer trips", body="Here are our top summer travel destinations around the world.",
+                      href="https://travel.example")
+        stale = dict(title="Chennai cinema showtimes", body="Example Film at Test Cinema 2026-01-01 19:30",
+                     href="https://cinema.example")
+        spec = dict(self.spec, text="Movie night; City: Chennai; Date: 2027-01-01", web=True)
+        job = self.post("create", **spec)[0]
+        self.command(job, "Approve")
+        with patch("app.services.context_dev.search_rows", return_value=[travel]), patch.object(
+                jobs.work.websearch, "_article", return_value=[]), patch.object(
+                jobs.work.websearch, "_results", return_value=[stale]):
+            self.tick()
+        job = self.post("list")[0]
+        self.assertEqual(job["state"], "Interrupted")
+        self.assertIn("No dated cinema listings", job["error"])
+        self.assertFalse(job["results"])
+
+    def test_movie_times_match_cited_source(self):
+        from datetime import date
+        evidence = "Chennai cinema showtimes\nhttps://cinema.example\nTest Cinema, 1 Jan 2027 19:30"
+        draft = "Chennai Test Cinema 2027-01-01 19:30 https://cinema.example"
+        for text, expected in [(draft, True), (draft.replace("19:30", "20:00"), False),
+                               ("Check showtimes early https://cinema.example", False)]:
+            self.assertEqual(jobs.cinema.supports(text, evidence, "Chennai", date(2027, 1, 1)), expected)
+        self.assertFalse(jobs.cinema.requested("Explain the history of cinema"))
+        self.assertFalse(jobs.cinema.requested("Watch a movie at home tonight"))
