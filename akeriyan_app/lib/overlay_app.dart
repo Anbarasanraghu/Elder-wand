@@ -79,6 +79,15 @@ class _OverlayAppState extends State<OverlayApp>
                         Icons.close_rounded, () => OverlayAssistant.close()),
                   ),
                   Positioned(
+                    top: -8,
+                    left: -8,
+                    child: _circleBtn(
+                      Icons.arrow_back_rounded,
+                      () => OverlayAssistant.close(),
+                      tooltip: 'Back',
+                    ),
+                  ),
+                  Positioned(
                     bottom: -8,
                     right: -8,
                     child: _circleBtn(Icons.near_me_rounded,
@@ -210,8 +219,12 @@ class _OverlayAppState extends State<OverlayApp>
     );
   }
 
-  Widget _circleBtn(IconData icon, VoidCallback onTap) {
-    return GestureDetector(
+  Widget _circleBtn(
+    IconData icon,
+    VoidCallback onTap, {
+    String? tooltip,
+  }) {
+    final button = GestureDetector(
       onTap: onTap,
       child: Container(
         width: 46,
@@ -231,5 +244,8 @@ class _OverlayAppState extends State<OverlayApp>
         child: Icon(icon, color: Colors.white, size: 20),
       ),
     );
+    return tooltip == null
+        ? button
+        : Tooltip(message: tooltip, child: button);
   }
 }
